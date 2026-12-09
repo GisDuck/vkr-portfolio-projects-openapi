@@ -1,0 +1,26 @@
+name: Pages
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: github-pages
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - run: |
+          mkdir public
+          cp index.html public/
+          npm install --prefix "$RUNNER_TEMP/ui" --ignore-scripts swagger-ui-dist@5.17.14
+          cp "$RUNNER_TEMP/ui/node_modules/swagger-ui-dist/"{swagger-ui.css,swagger-ui-bundle.js,LICENSE} public/
+          cp openapi.yaml public/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+      - uses: actions/deploy-pages@v4
