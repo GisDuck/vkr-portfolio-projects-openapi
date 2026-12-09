@@ -1,0 +1,3173 @@
+openapi: "3.1.0"
+info:
+  title: "API студенческих проектов"
+  version: "0.1.0"
+  description: "Основные действия по пользовательскому сценарию"
+servers:
+  -
+    url: "/api/v1"
+tags:
+  -
+    name: "Каталог"
+  -
+    name: "Проекты"
+  -
+    name: "Профили"
+  -
+    name: "Избранное"
+  -
+    name: "Справочники"
+  -
+    name: "Конструктор"
+  -
+    name: "Файлы"
+  -
+    name: "Участники"
+  -
+    name: "Разделы профиля"
+  -
+    name: "Управление"
+  -
+    name: "Юридические документы"
+  - name: "Аутентификация"
+paths:
+  /auth/yandex:
+    get:
+      tags:
+      - Аутентификация
+      summary: Начать вход через Яндекс ID
+      operationId: beginYandexLogin
+      parameters:
+      - name: ui
+        in: query
+        required: false
+        schema:
+          type: boolean
+      responses:
+        '302':
+          description: Переход на страницу входа Яндекса
+          headers:
+            Location:
+              schema:
+                type: string
+              description: Адрес перенаправления
+  /auth/yandex/callback:
+    get:
+      tags:
+      - Аутентификация
+      summary: Завершить вход через Яндекс ID
+      operationId: completeYandexLogin
+      parameters:
+      - name: state
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: code
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: error
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '302':
+          description: Переход к профилю
+          headers:
+            Location:
+              schema:
+                type: string
+              description: Адрес перенаправления
+        '400':
+          description: Попытка входа недействительна
+        '401':
+          description: Пользователь отменил вход или отсутствует код
+        '502':
+          description: Ошибка ответа Яндекса
+  /auth/logout:
+    post:
+      tags:
+      - Аутентификация
+      summary: Завершить сессию
+      operationId: logout
+      parameters:
+      - name: X-CSRF-Token
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Сессия завершена, cookie удалена
+        '401':
+          description: Требуется вход
+        '403':
+          description: Неверный CSRF-токен
+  "/legal/documents/{documentName}":
+    get:
+      tags:
+        - "Юридические документы"
+      summary: "Получить юридический документ"
+      description: "Доступ: все. Возвращает JSON с текстом Markdown. Без revision отдаёт текущую редакцию"
+      operationId: "get__legal_documents_documentName"
+      parameters:
+        - name: "documentName"
+          in: "path"
+          required: true
+          description: "Название документа"
+          schema:
+            $ref: "#/components/schemas/LegalDocumentName"
+        - name: "revision"
+          in: "query"
+          required: false
+          description: "Редакция документа, если нужна конкретная версия"
+          schema:
+            type: "string"
+            minLength: 1
+            maxLength: 50
+      responses:
+        "200":
+          description: "Документ в выбранной редакции"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/LegalDocument"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  "/me/legal/consents":
+    get:
+      tags:
+        - "Юридические документы"
+      summary: "Получить мои согласия"
+      description: "Доступ: пользователь. Возвращает действующие и отозванные согласия"
+      operationId: "get__me_legal_consents"
+      responses:
+        "200":
+          description: "Согласия пользователя"
+          content:
+            "application/json":
+              schema:
+                type: "array"
+                items:
+                  $ref: "#/components/schemas/ConsentRecord"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    post:
+      tags:
+        - "Юридические документы"
+      summary: "Зафиксировать согласие пользователя"
+      description: "Доступ: пользователь. Сохраняет принятие указанной редакции. Пользователь, время и IP определяются сервером, User-Agent берётся из заголовка запроса"
+      operationId: "post__me_legal_consents"
+      parameters:
+        - name: "User-Agent"
+          in: "header"
+          required: false
+          description: "Браузер передаёт автоматически; при отсутствии в БД записывается null"
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/ConsentCreate"
+      responses:
+        "201":
+          description: "Согласие сохранено в consent_record"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/ConsentRecord"
+        "200":
+          description: "Эта редакция уже принята; возвращается действующая запись без дублирования"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/ConsentRecord"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: "Документ или редакция не найдены"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: "Редакция устарела; требуется получить и принять текущую"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  "/me/legal/consents/{consentId}":
+    delete:
+      tags:
+        - "Юридические документы"
+      summary: "Отозвать согласие"
+      description: "Доступ: пользователь. Устанавливает время отзыва в revokedAt. Повторный отзыв не изменяет запись"
+      operationId: "delete__me_legal_consents_consentId"
+      parameters:
+        -
+          name: "consentId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            description: "ID записи согласия"
+      responses:
+        "200":
+          description: "Согласие отозвано"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/ConsentRecord"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  "/projects":
+    get:
+      tags:
+        - "Каталог"
+      summary: "Лента проектов"
+      description: "Доступ: все. Опубликованные проекты. Все переданные фильтры применяются одновременно."
+      operationId: "get__projects"
+      responses:
+        "200":
+          description: "Готово"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/ProjectsPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      parameters:
+        -
+          name: "page"
+          in: "query"
+          required: false
+          description: "Номер страницы от 0"
+          schema:
+            type: "integer"
+            minimum: 0
+            default: 0
+        -
+          name: "size"
+          in: "query"
+          required: false
+          description: "Размер страницы"
+          schema:
+            type: "integer"
+            minimum: 1
+            maximum: 100
+            default: 20
+        -
+          name: "name"
+          in: "query"
+          required: false
+          description: "Поиск по названию и описанию"
+          schema:
+            type: "string"
+        -
+          name: "category_id"
+          in: "query"
+          required: false
+          description: "ID одной категории из GET /categorys"
+          schema:
+            type: "string"
+        -
+          name: "university_id"
+          in: "query"
+          required: false
+          description: "ID одного вуза из GET /universities"
+          schema:
+            type: "string"
+        -
+          name: "supervisor_id"
+          in: "query"
+          required: false
+          description: "ID одного научного руководителя из GET /supervisors"
+          schema:
+            type: "string"
+        -
+          name: "tags"
+          in: "query"
+          required: false
+          description: "ID тегов из GET /tags через запятую. Проект должен содержать все указанные теги."
+          schema:
+            type: "string"
+          example: "1,2"
+        -
+          name: "publishedFrom"
+          in: "query"
+          required: false
+          description: "Дата публикации от"
+          schema:
+            type: "string"
+            format: "date"
+        -
+          name: "publishedTo"
+          in: "query"
+          required: false
+          description: "Дата публикации до включительно"
+          schema:
+            type: "string"
+            format: "date"
+        -
+          name: "ownerId"
+          in: "query"
+          required: false
+          description: "Владелец"
+          schema:
+            type: "string"
+            description: "ID"
+        -
+          name: "sort"
+          in: "query"
+          required: false
+          description: "Сортировка по дате"
+          schema:
+            type: "string"
+            enum:
+              - "desc"
+              - "asc"
+            default: "desc"
+    post:
+      tags:
+        - "Проекты"
+      summary: "Создать проект"
+      description: "Доступ: автор. Создаёт черновик по названию и категории. Описание заполняется позже"
+      operationId: "post__projects"
+      responses:
+        "201":
+          description: "Готово"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Project"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/ProjectCreate"
+  "/projects/{projectId}":
+    get:
+      tags:
+        - "Проекты"
+      summary: "Открыть проект"
+      description: "Доступ: все; черновик - владелец и участники. Описание, блоки и команда. Владелец также видит ожидающие приглашения"
+      operationId: "get__projects_projectId"
+      responses:
+        "200":
+          description: "Готово"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Project"
+        "400":
+          description: "Некорректный projectId или неверный формат запроса"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "Проект недоступен пользователю, например закрытый черновик чужого проекта"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "Проект с указанным projectId не найден"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          description: "Внутренняя ошибка сервера при получении проекта"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Error"
+      parameters:
+        -
+          name: "projectId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            description: "ID"
+    patch:
+      tags:
+        - "Проекты"
+      summary: "Изменить или опубликовать проект"
+      description: "Доступ: владелец и участники. Только владелец может менять status: draft, published или archived. Для существующего вуза, руководителя или тега передаётся ID; переданное новое название автоматически создаёт запись и назначает её проекту"
+      operationId: "patch__projects_projectId"
+      responses:
+        "200":
+          description: "Готово"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Project"
+        "400":
+          description: "Некорректный projectId, тело запроса или формат одного из полей"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "Пользователь не является владельцем или участником проекта либо участник пытается изменить статус"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "Проект или связанная сущность из запроса не найдены"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: "Изменение конфликтует с текущим состоянием проекта"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: "Значения полей не прошли проверку схемы или бизнес-правил"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          description: "Внутренняя ошибка сервера при изменении проекта"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Error"
+      parameters:
+        -
+          name: "projectId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            description: "ID"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/ProjectEdit"
+    delete:
+      tags:
+        - "Проекты"
+      summary: "Удалить проект"
+      description: "Доступ: владелец."
+      operationId: "delete__projects_projectId"
+      responses:
+        "204":
+          description: "Готово, без тела ответа"
+        "400":
+          description: "Некорректный projectId или неверный формат запроса"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "Удаление запрещено: пользователь не является владельцем проекта"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "Проект с указанным projectId не найден"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          description: "Внутренняя ошибка сервера при удалении проекта"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Error"
+      parameters:
+        -
+          name: "projectId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            description: "ID"
+  "/users":
+    get:
+      tags:
+        - "Профили"
+      summary: "Найти пользователя"
+      description: "Доступ: все."
+      operationId: "get__users"
+      responses:
+        "200":
+          description: "Готово"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/UsersPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      parameters:
+        -
+          name: "page"
+          in: "query"
+          required: false
+          description: "Номер страницы от 0"
+          schema:
+            type: "integer"
+            minimum: 0
+            default: 0
+        -
+          name: "size"
+          in: "query"
+          required: false
+          description: "Размер страницы"
+          schema:
+            type: "integer"
+            minimum: 1
+            maximum: 100
+            default: 20
+        -
+          name: "query"
+          in: "query"
+          required: false
+          description: "Поиск по имени"
+          schema:
+            type: "string"
+  "/users/{userId}":
+    get:
+      tags:
+        - "Профили"
+      summary: "Открыть профиль"
+      description: "Доступ: все. Каждый раздел содержит краткий список опубликованных проектов этого раздела"
+      operationId: "get__users_userId"
+      responses:
+        "200":
+          description: "Готово"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Profile"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      parameters:
+        -
+          name: "userId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            description: "ID"
+  "/me/profile":
+    get:
+      tags:
+        - "Профили"
+      summary: "Мой профиль"
+      description: "Доступ: пользователь. Каждый раздел содержит краткий список проектов пользователя, включая черновики и архив"
+      operationId: "get__me_profile"
+      responses:
+        "200":
+          description: "Готово"
+          headers:
+            X-CSRF-Token:
+              description: "Токен текущей сессии для запросов изменения данных и выхода"
+              schema: {type: string}
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Profile"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    patch:
+      tags:
+        - "Профили"
+      summary: "Изменить мой профиль"
+      description: "Доступ: пользователь. Переданные поля обновляются. Если передан profileFields, он заменяет прежний объект целиком: чтобы сохранить его поля, их нужно повторно передать"
+      operationId: "patch__me_profile"
+      responses:
+        "200":
+          description: "Готово"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Profile"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/ProfileEdit"
+  "/me/projects":
+    get:
+      tags:
+        - "Проекты"
+      summary: "Мои проекты"
+      description: "Доступ: владелец. Включает черновики и архив"
+      operationId: "get__me_projects"
+      responses:
+        "200":
+          description: "Готово"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/ProjectsPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      parameters:
+        -
+          name: "page"
+          in: "query"
+          required: false
+          description: "Номер страницы от 0"
+          schema:
+            type: "integer"
+            minimum: 0
+            default: 0
+        -
+          name: "size"
+          in: "query"
+          required: false
+          description: "Размер страницы"
+          schema:
+            type: "integer"
+            minimum: 1
+            maximum: 100
+            default: 20
+        -
+          name: "query"
+          in: "query"
+          required: false
+          description: "Поиск по названию и описанию"
+          schema:
+            type: "string"
+        -
+          name: "category_id"
+          in: "query"
+          required: false
+          description: "Категория"
+          schema:
+            type: "string"
+            description: "ID"
+        -
+          name: "tags"
+          in: "query"
+          required: false
+          description: "Теги через запятую"
+          schema:
+            type: "string"
+        -
+          name: "publishedFrom"
+          in: "query"
+          required: false
+          description: "Дата публикации от"
+          schema:
+            type: "string"
+            format: "date"
+        -
+          name: "publishedTo"
+          in: "query"
+          required: false
+          description: "Дата публикации до включительно"
+          schema:
+            type: "string"
+            format: "date"
+        -
+          name: "status"
+          in: "query"
+          required: false
+          description: "Состояние"
+          schema:
+            type: "string"
+            enum:
+              - "draft"
+              - "published"
+              - "archived"
+        -
+          name: "sectionId"
+          in: "query"
+          required: false
+          description: "Мой раздел"
+          schema:
+            type: "string"
+            description: "ID"
+        -
+          name: "sort"
+          in: "query"
+          required: false
+          description: "Сортировка по дате"
+          schema:
+            type: "string"
+            enum:
+              - "updatedAt_desc"
+              - "publishedAt_desc"
+              - "publishedAt_asc"
+            default: "updatedAt_desc"
+  "/me/favorites":
+    get:
+      tags:
+        - "Избранное"
+      summary: "Моё избранное"
+      description: "Доступ: пользователь. Доступные сохранённые проекты, новые добавления первыми"
+      operationId: "get__me_favorites"
+      responses:
+        "200":
+          description: "Готово"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/ProjectsPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      parameters:
+        -
+          name: "page"
+          in: "query"
+          required: false
+          description: "Номер страницы от 0"
+          schema:
+            type: "integer"
+            minimum: 0
+            default: 0
+        -
+          name: "size"
+          in: "query"
+          required: false
+          description: "Размер страницы"
+          schema:
+            type: "integer"
+            minimum: 1
+            maximum: 100
+            default: 20
+        -
+          name: "query"
+          in: "query"
+          required: false
+          description: "Поиск по названию и описанию"
+          schema:
+            type: "string"
+        -
+          name: "category_id"
+          in: "query"
+          required: false
+          description: "Категория"
+          schema:
+            type: "string"
+            description: "ID"
+        -
+          name: "tags"
+          in: "query"
+          required: false
+          description: "Теги через запятую"
+          schema:
+            type: "string"
+        -
+          name: "publishedFrom"
+          in: "query"
+          required: false
+          description: "Дата публикации от"
+          schema:
+            type: "string"
+            format: "date"
+        -
+          name: "publishedTo"
+          in: "query"
+          required: false
+          description: "Дата публикации до включительно"
+          schema:
+            type: "string"
+            format: "date"
+  "/me/favorites/{projectId}":
+    put:
+      tags:
+        - "Избранное"
+      summary: "Добавить в избранное"
+      description: "Доступ: пользователь. Только чужие проекты; повтор не создаёт дубликат"
+      operationId: "put__me_favorites_projectId"
+      responses:
+        "204":
+          description: "Готово, без тела ответа"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      parameters:
+        -
+          name: "projectId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            description: "ID"
+    delete:
+      tags:
+        - "Избранное"
+      summary: "Убрать из избранного"
+      description: "Доступ: пользователь."
+      operationId: "delete__me_favorites_projectId"
+      responses:
+        "204":
+          description: "Готово, без тела ответа"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      parameters:
+        -
+          name: "projectId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            description: "ID"
+  "/categorys":
+    post:
+      tags:
+      - Справочники
+      summary: Создать категорию
+      operationId: createCategory
+      parameters:
+      - name: X-CSRF-Token
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - name
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+      responses:
+        '201':
+          description: Запись создана
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+        '400':
+          description: Некорректное название
+        '403':
+          description: Требуется вход и корректный CSRF-токен
+        '409':
+          description: Название уже существует
+    get:
+      tags:
+        - "Справочники"
+      summary: "Список категорий"
+      description: "Доступ: все."
+      operationId: "get__categorys"
+      responses:
+        "200":
+          description: "Готово"
+          content:
+            "application/json":
+              schema:
+                type: "array"
+                items:
+                  $ref: "#/components/schemas/Category"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  "/tags":
+    get:
+      tags:
+        - "Справочники"
+      summary: "Список и поиск тегов"
+      description: "Доступ: все. Без query или с пустым query - все теги по алфавиту, иначе поиск по названию"
+      operationId: "get__tags"
+      responses:
+        "200":
+          description: "Готово"
+          content:
+            "application/json":
+              schema:
+                type: "array"
+                items:
+                  $ref: "#/components/schemas/Tag"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      parameters:
+        -
+          name: "query"
+          in: "query"
+          required: false
+          description: "Необязательная часть названия"
+          schema:
+            type: "string"
+  "/universities":
+    post:
+      tags:
+      - Справочники
+      summary: Добавить вуз
+      operationId: createUniversity
+      parameters:
+      - name: X-CSRF-Token
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - name
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+      responses:
+        '201':
+          description: Запись создана
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/University'
+        '400':
+          description: Некорректное название
+        '403':
+          description: Требуется вход и корректный CSRF-токен
+        '409':
+          description: Название уже существует
+    get:
+      tags:
+        - "Справочники"
+      summary: "Список и поиск вузов"
+      description: "Доступ: все. Без query возвращает все вузы по алфавиту, иначе выполняет поиск по названию"
+      operationId: "get__universities"
+      parameters:
+        -
+          name: "query"
+          in: "query"
+          required: false
+          description: "Необязательная часть названия"
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "Вузы"
+          content:
+            "application/json":
+              schema:
+                type: "array"
+                items:
+                  $ref: "#/components/schemas/University"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  "/supervisors":
+    post:
+      tags:
+      - Справочники
+      summary: Добавить руководителя
+      operationId: createSupervisor
+      parameters:
+      - name: X-CSRF-Token
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - name
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+      responses:
+        '201':
+          description: Запись создана
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Supervisor'
+        '400':
+          description: Некорректное название
+        '403':
+          description: Требуется вход и корректный CSRF-токен
+        '409':
+          description: Название уже существует
+    get:
+      tags:
+        - "Справочники"
+      summary: "Список и поиск руководителей"
+      description: "Доступ: все. Без query возвращает всех руководителей по алфавиту, иначе выполняет поиск по имени"
+      operationId: "get__supervisors"
+      parameters:
+        -
+          name: "query"
+          in: "query"
+          required: false
+          description: "Необязательная часть имени"
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "Руководители"
+          content:
+            "application/json":
+              schema:
+                type: "array"
+                items:
+                  $ref: "#/components/schemas/Supervisor"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  "/projects/{projectId}/blocks":
+    post:
+      tags:
+        - "Конструктор"
+      summary: "Создать блок"
+      description: "Доступ: владелец. Создаёт один блок в конце проекта; существующие блоки не меняются"
+      operationId: "post__projects_projectId_blocks"
+      parameters:
+        -
+          name: "projectId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            description: "ID"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/BlockCreate"
+      responses:
+        "201":
+          description: "Созданный блок"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Block"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    patch:
+      tags:
+        - "Конструктор"
+      summary: "Изменить блоки"
+      description: "Доступ: владелец. Меняет только переданные поля указанных блоков. Порядок не меняется"
+      operationId: "patch__projects_projectId_blocks"
+      parameters:
+        -
+          name: "projectId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            description: "ID"
+      requestBody:
+        required: true
+        description: "В settings обновляются отдельные ключи; переданный массив paragraphs заменяется целиком. Повтор id или ошибка любого блока отклоняет весь запрос"
+        content:
+          "application/json":
+            schema:
+              type: "array"
+              minItems: 1
+              items:
+                $ref: "#/components/schemas/BlockPatch"
+      responses:
+        "200":
+          description: "Только блоки из запроса с их актуальными полями. Совпадающие значения не перезаписываются"
+          content:
+            "application/json":
+              schema:
+                type: "array"
+                items:
+                  $ref: "#/components/schemas/Block"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  "/projects/{projectId}/blocks/{blockId}":
+    delete:
+      tags:
+        - "Конструктор"
+      summary: "Удалить блок"
+      description: "Доступ: владелец."
+      operationId: "delete__projects_projectId_blocks_blockId"
+      parameters:
+        -
+          name: "projectId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            description: "ID"
+        -
+          name: "blockId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            description: "ID"
+      responses:
+        "204":
+          description: "Блок удалён, без тела ответа"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  "/projects/{projectId}/blocks/order":
+    put:
+      tags:
+        - "Конструктор"
+      summary: "Изменить порядок блоков"
+      description: "Доступ: владелец. Полный список id в нужном порядке."
+      operationId: "put__projects_projectId_blocks_order"
+      parameters:
+        -
+          name: "projectId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            description: "ID"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/BlockOrder"
+      responses:
+        "200":
+          description: "Все блоки в новом порядке"
+          content:
+            "application/json":
+              schema:
+                type: "array"
+                items:
+                  $ref: "#/components/schemas/Block"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  "/projects/{projectId}/assets":
+    post:
+      tags:
+        - "Файлы"
+      summary: "Начать загрузку файла"
+      description: "Доступ: владелец. Возвращает PUT-ссылки для частей файла. Байты отправляются прямо в хранилище"
+      operationId: "post__projects_projectId_assets"
+      responses:
+        "201":
+          description: "Готово"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Upload"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      parameters:
+        -
+          name: "projectId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            description: "ID"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/UploadInput"
+  "/projects/{projectId}/assets/{assetId}/complete":
+    post:
+      tags:
+        - "Файлы"
+      summary: "Завершить загрузку"
+      description: "Доступ: владелец. Собирает части и запускает проверку. Затем проверить status файла"
+      operationId: "post__projects_projectId_assets_assetId_complete"
+      responses:
+        "202":
+          description: "Готово"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Asset"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      parameters:
+        -
+          name: "projectId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            description: "ID"
+        -
+          name: "assetId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            description: "ID"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/UploadComplete"
+  "/projects/{projectId}/assets/{assetId}":
+    get:
+      tags:
+        - "Файлы"
+      summary: "Получить файл и его состояние"
+      description: "Доступ: все для опубликованного материала; иначе владелец. url появляется после успешной проверки"
+      operationId: "get__projects_projectId_assets_assetId"
+      responses:
+        "200":
+          description: "Готово"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Asset"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      parameters:
+        -
+          name: "projectId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            description: "ID"
+        -
+          name: "assetId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            description: "ID"
+    delete:
+      tags:
+        - "Файлы"
+      summary: "Удалить файл"
+      description: "Доступ: владелец. Сначала убрать файл из блоков. Незавершённая загрузка отменяется"
+      operationId: "delete__projects_projectId_assets_assetId"
+      responses:
+        "204":
+          description: "Готово, без тела ответа"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      parameters:
+        -
+          name: "projectId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            description: "ID"
+        -
+          name: "assetId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            description: "ID"
+  "/projects/{projectId}/participants":
+    get:
+      tags:
+        - "Участники"
+      summary: "Получить участников"
+      description: "Доступ: только владелец проекта. Возвращает всех участников со статусами приглашений"
+      operationId: "get__projects_projectId_participants"
+      parameters:
+        -
+          name: "projectId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            description: "ID проекта"
+      responses:
+        "200":
+          description: "Участники проекта; если участников нет, поле participants содержит пустой массив"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                required:
+                  - "participants"
+                properties:
+                  participants:
+                    type: "array"
+                    items:
+                      $ref: "#/components/schemas/Participant"
+                additionalProperties: false
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    post:
+      tags:
+        - "Участники"
+      summary: "Добавить участника"
+      description: "Доступ: владелец. Приглашает зарегистрированного пользователя, статус pending. В команде он появится после принятия"
+      operationId: "post__projects_projectId_participants"
+      parameters:
+        -
+          name: "projectId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            description: "ID"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/ParticipantCreate"
+        description: "Повтор для pending/accepted - 409. После declined/revoked приглашение можно отправить заново"
+      responses:
+        "201":
+          description: "Приглашение отправлено; inviteStatus - pending"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Participant"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    patch:
+      tags:
+        - "Участники"
+      summary: "Изменить участников"
+      description: "Доступ: владелец. Меняет только переданные поля указанных участников."
+      operationId: "patch__projects_projectId_participants"
+      parameters:
+        -
+          name: "projectId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            description: "ID"
+      requestBody:
+        required: true
+        description: "id - запись project_participant. Только роль и вклад; статус приглашения не меняется. Повтор id - 422, отсутствующий участник - 404. Ошибка отклоняет весь запрос Редактируются только pending/accepted; иначе 409"
+        content:
+          "application/json":
+            schema:
+              type: "array"
+              minItems: 1
+              items:
+                $ref: "#/components/schemas/ParticipantPatch"
+      responses:
+        "200":
+          description: "Только участники из запроса с актуальными полями"
+          content:
+            "application/json":
+              schema:
+                type: "array"
+                items:
+                  $ref: "#/components/schemas/Participant"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  "/projects/{projectId}/participants/{participantId}":
+    delete:
+      tags:
+        - "Участники"
+      summary: "Удалить участника"
+      description: "Доступ: владелец. Убирает участника из команды или отзывает ожидающее приглашение: статус revoked."
+      operationId: "delete__projects_projectId_participants_participantId"
+      parameters:
+        -
+          name: "projectId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            description: "ID"
+        -
+          name: "participantId"
+          in: "path"
+          required: true
+          description: "ID записи project_participant"
+          schema:
+            type: "string"
+            description: "ID"
+      responses:
+        "204":
+          description: "Участник удалён или приглашение отозвано; без тела ответа"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  "/me/project-invitations":
+    get:
+      tags:
+        - "Участники"
+      summary: "Мои приглашения"
+      description: "Доступ: приглашённый пользователь."
+      operationId: "get__me_project_invitations"
+      responses:
+        "200":
+          description: "Готово"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/InvitationsPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      parameters:
+        -
+          name: "page"
+          in: "query"
+          required: false
+          description: "Номер страницы от 0"
+          schema:
+            type: "integer"
+            minimum: 0
+            default: 0
+        -
+          name: "size"
+          in: "query"
+          required: false
+          description: "Размер страницы"
+          schema:
+            type: "integer"
+            minimum: 1
+            maximum: 100
+            default: 20
+  "/me/project-invitations/{invitationId}":
+    patch:
+      tags:
+        - "Участники"
+      summary: "Ответить на приглашение"
+      description: "Доступ: приглашённый пользователь. accepted - принять, declined - отклонить."
+      operationId: "patch__me_project_invitations_invitationId"
+      responses:
+        "200":
+          description: "Готово"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Invitation"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      parameters:
+        -
+          name: "invitationId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            description: "ID"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/InvitationDecision"
+  "/me/sections":
+    post:
+      tags:
+        - "Разделы профиля"
+      summary: "Создать раздел"
+      description: "Доступ: автор."
+      operationId: "post__me_sections"
+      responses:
+        "201":
+          description: "Готово"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Section"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/SectionInput"
+  "/me/sections/order":
+    put:
+      tags:
+        - "Разделы профиля"
+      summary: "Изменить порядок разделов"
+      description: "Доступ: пользователь. Принимает полный список ID собственных разделов в нужном порядке"
+      operationId: "put__me_sections_order"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              required:
+                - "ids"
+              properties:
+                ids:
+                  type: "array"
+                  uniqueItems: true
+                  items:
+                    type: "string"
+                    description: "ID раздела"
+              additionalProperties: false
+      responses:
+        "200":
+          description: "Разделы в новом порядке"
+          content:
+            "application/json":
+              schema:
+                type: "array"
+                items:
+                  $ref: "#/components/schemas/Section"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  "/me/sections/{sectionId}":
+    patch:
+      tags:
+        - "Разделы профиля"
+      summary: "Изменить раздел"
+      description: "Доступ: владелец раздела."
+      operationId: "patch__me_sections_sectionId"
+      responses:
+        "200":
+          description: "Готово"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Section"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      parameters:
+        -
+          name: "sectionId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            description: "ID"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/SectionEdit"
+    delete:
+      tags:
+        - "Разделы профиля"
+      summary: "Удалить раздел"
+      description: "Доступ: владелец раздела. Проекты сохраняются"
+      operationId: "delete__me_sections_sectionId"
+      responses:
+        "204":
+          description: "Готово, без тела ответа"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      parameters:
+        -
+          name: "sectionId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            description: "ID"
+  "/sections/{sectionId}/projects":
+    get:
+      tags:
+        - "Разделы профиля"
+      summary: "Получить проекты раздела"
+      description: "Доступ: все. Возвращает опубликованные проекты в порядке, заданном для раздела"
+      operationId: "get__sections_sectionId_projects"
+      parameters:
+        -
+          name: "sectionId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            description: "ID"
+      responses:
+        "200":
+          description: "Проекты раздела"
+          content:
+            "application/json":
+              schema:
+                type: "array"
+                items:
+                  $ref: "#/components/schemas/SectionProjectPreview"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  "/me/sections/{sectionId}/projects":
+    put:
+      tags:
+        - "Разделы профиля"
+      summary: "Сохранить проекты раздела"
+      description: "Доступ: владелец раздела. Полный список собственных проектов в нужном порядке. Один проект может входить в несколько разделов"
+      operationId: "put__me_sections_sectionId_projects"
+      responses:
+        "204":
+          description: "Готово, без тела ответа"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      parameters:
+        -
+          name: "sectionId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            description: "ID"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              required:
+                - "projectIds"
+              properties:
+                projectIds:
+                  type: "array"
+                  items:
+                    type: "string"
+                    description: "ID"
+                  uniqueItems: true
+              additionalProperties: false
+  "/admin/users/{userId}":
+    patch:
+      tags:
+        - "Управление"
+      summary: "Выдать право автора или заблокировать"
+      description: "Доступ: администратор. isAuthor - право создавать проекты, status - active или blocked"
+      operationId: "patch__admin_users_userId"
+      responses:
+        "200":
+          description: "Готово"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/AdminUser"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      parameters:
+        -
+          name: "userId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            description: "ID"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/AdminUserEdit"
+  "/admin/projects/{projectId}":
+    patch:
+      tags:
+        - "Управление"
+      summary: "Скрыть или вернуть проект"
+      description: "Доступ: администратор. hidden: true - скрыть, false - вернуть"
+      operationId: "patch__admin_projects_projectId"
+      responses:
+        "200":
+          description: "Готово"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Project"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      parameters:
+        -
+          name: "projectId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            description: "ID"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/Moderation"
+components:
+  responses:
+    BadRequest:
+      description: "Неверный запрос"
+      content:
+        "application/json":
+          schema:
+            $ref: "#/components/schemas/Error"
+    Forbidden:
+      description: "Действие недоступно"
+      content:
+        "application/json":
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: "Не найдено"
+      content:
+        "application/json":
+          schema:
+            $ref: "#/components/schemas/Error"
+    Conflict:
+      description: "Конфликт"
+      content:
+        "application/json":
+          schema:
+            $ref: "#/components/schemas/Error"
+    PayloadTooLarge:
+      description: "Превышен размер файла"
+      content:
+        "application/json":
+          schema:
+            $ref: "#/components/schemas/Error"
+    UnsupportedMediaType:
+      description: "Неподдерживаемый формат"
+      content:
+        "application/json":
+          schema:
+            $ref: "#/components/schemas/Error"
+    ValidationError:
+      description: "Ошибка данных"
+      content:
+        "application/json":
+          schema:
+            $ref: "#/components/schemas/Error"
+    InternalServerError:
+      description: "Ошибка сервера"
+      content:
+        "application/json":
+          schema:
+            $ref: "#/components/schemas/Error"
+  schemas:
+    LegalDocumentName:
+      type: "string"
+      description: "privacy_policy - политика ПДн; cookie_policy - политика cookie; terms_of_service - пользовательское соглашение; content_rules - правила публикации; personal_data_processing_consent - согласие на обработку ПДн; personal_data_distribution_consent - согласие на распространение данных; cookie_consent - согласие на необязательные cookie"
+      enum:
+        - "privacy_policy"
+        - "cookie_policy"
+        - "terms_of_service"
+        - "content_rules"
+        - "personal_data_processing_consent"
+        - "personal_data_distribution_consent"
+        - "cookie_consent"
+    LegalDocument:
+      type: "object"
+      required:
+        - "documentName"
+        - "title"
+        - "revision"
+        - "markdown"
+        - "publishedAt"
+      properties:
+        documentName:
+          $ref: "#/components/schemas/LegalDocumentName"
+        title:
+          type: "string"
+          description: "Название для отображения"
+        revision:
+          type: "string"
+          minLength: 1
+          maxLength: 50
+          description: "Идентификатор редакции; содержимое этой редакции не меняется"
+        markdown:
+          type: "string"
+          description: "Полный текст документа в Markdown"
+        publishedAt:
+          type: "string"
+          format: "date-time"
+          description: "Дата публикации редакции"
+      additionalProperties: false
+    ConsentCreate:
+      type: "object"
+      required:
+        - "documentName"
+        - "revision"
+        - "accepted"
+      properties:
+        documentName:
+          $ref: "#/components/schemas/LegalDocumentName"
+        revision:
+          type: "string"
+          minLength: 1
+          maxLength: 50
+          description: "Редакция документа, показанная пользователю"
+        accepted:
+          type: "boolean"
+          const: true
+          description: "Явное принятие; допускается только true"
+      additionalProperties: false
+    ConsentRecord:
+      type: "object"
+      required:
+        - "id"
+        - "userId"
+        - "documentName"
+        - "revision"
+        - "grantedAt"
+        - "revokedAt"
+        - "ip"
+        - "userAgent"
+      properties:
+        id:
+          type: "string"
+          description: "ID записи согласия"
+          readOnly: true
+        userId:
+          type: "string"
+          description: "Пользователь, определённый сервером"
+          readOnly: true
+        documentName:
+          $ref: "#/components/schemas/LegalDocumentName"
+        revision:
+          type: "string"
+          description: "Поле document_version в БД"
+        grantedAt:
+          type: "string"
+          format: "date-time"
+          description: "Серверное время согласия, поле granted_at"
+          readOnly: true
+        revokedAt:
+          type:
+            - "string"
+            - "null"
+          format: "date-time"
+          description: "Поле revoked_at; для нового согласия null"
+          readOnly: true
+        ip:
+          type:
+            - "string"
+            - "null"
+          description: "IP запроса; адрес из прокси учитывается только для доверенного прокси"
+          readOnly: true
+        userAgent:
+          type:
+            - "string"
+            - "null"
+          description: "Заголовок User-Agent, поле user_agent"
+          readOnly: true
+      additionalProperties: false
+    User:
+      type: "object"
+      required:
+        - "id"
+        - "name"
+        - "avatarUrl"
+      properties:
+        id:
+          type: "string"
+          description: "ID"
+        name:
+          type: "string"
+          description: "Имя"
+        avatarUrl:
+          type:
+            - "string"
+            - "null"
+          description: "Аватар"
+      additionalProperties: false
+    ProfileFields:
+      type: "object"
+      properties:
+        bio:
+          type: "string"
+          description: "О себе"
+        university:
+          type: "string"
+          description: "Вуз"
+        program:
+          type: "string"
+          description: "Программа"
+        course:
+          type: "integer"
+        skills:
+          type: "array"
+          items:
+            type: "string"
+            description: "Навык"
+        links:
+          type: "array"
+          items:
+            type: "object"
+            required:
+              - "title"
+              - "url"
+            properties:
+              title:
+                type: "string"
+                description: "Название"
+              url:
+                type: "string"
+                description: "Адрес"
+                format: "uri"
+            additionalProperties: false
+      additionalProperties: false
+    Section:
+      type: "object"
+      required:
+        - "id"
+        - "name"
+        - "description"
+        - "sortOrder"
+      properties:
+        id:
+          type: "string"
+          description: "ID"
+        name:
+          type: "string"
+          description: "Название"
+        description:
+          type:
+            - "string"
+            - "null"
+          description: "Описание"
+        sortOrder:
+          type: "integer"
+      additionalProperties: false
+    SectionProjectPreview:
+      type: "object"
+      required:
+        - "id"
+        - "title"
+        - "coverUrl"
+        - "short_description"
+      properties:
+        id:
+          type: "string"
+          description: "ID проекта"
+        title:
+          type: "string"
+          description: "Название проекта"
+        coverUrl:
+          type:
+            - "string"
+            - "null"
+          description: "Картинка проекта"
+        short_description:
+          type:
+            - "string"
+            - "null"
+          description: "Краткая версия project.description, формируемая сервером без отдельного хранения; null, если описание отсутствует"
+          maxLength: 500
+      additionalProperties: false
+    ProfileSection:
+      type: "object"
+      required:
+        - "id"
+        - "name"
+        - "description"
+        - "sortOrder"
+        - "projects"
+      properties:
+        id:
+          type: "string"
+          description: "ID"
+        name:
+          type: "string"
+          description: "Название"
+        description:
+          type:
+            - "string"
+            - "null"
+          description: "Описание"
+        sortOrder:
+          type: "integer"
+        projects:
+          type: "array"
+          description: "Проекты раздела в заданном порядке"
+          items:
+            $ref: "#/components/schemas/SectionProjectPreview"
+      additionalProperties: false
+    Profile:
+      type: "object"
+      required:
+        - "id"
+        - "name"
+        - "avatarUrl"
+        - "profileFields"
+        - "sections"
+      properties:
+        id:
+          type: "string"
+          description: "ID"
+        name:
+          type: "string"
+          description: "Имя"
+        avatarUrl:
+          type:
+            - "string"
+            - "null"
+          description: "Аватар"
+        profileFields:
+          $ref: "#/components/schemas/ProfileFields"
+        sections:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/ProfileSection"
+      additionalProperties: false
+    ProfileEdit:
+      type: "object"
+      properties:
+        name:
+          type: "string"
+          description: "Имя"
+          maxLength: 150
+        profileFields:
+          $ref: "#/components/schemas/ProfileFields"
+      additionalProperties: false
+      minProperties: 1
+    Category:
+      type: "object"
+      required:
+        - "id"
+        - "name"
+      properties:
+        id:
+          type: "string"
+          description: "ID"
+        name:
+          type: "string"
+          description: "Категория"
+      additionalProperties: false
+    University:
+      type: "object"
+      required:
+        - "id"
+        - "name"
+      properties:
+        id:
+          type: "string"
+          description: "ID"
+        name:
+          type: "string"
+          description: "Название вуза"
+      additionalProperties: false
+    Supervisor:
+      type: "object"
+      required:
+        - "id"
+        - "name"
+      properties:
+        id:
+          type: "string"
+          description: "ID"
+        name:
+          type: "string"
+          description: "Имя руководителя"
+      additionalProperties: false
+    Tag:
+      type: "object"
+      required:
+        - "id"
+        - "name"
+      properties:
+        id:
+          type: "string"
+          description: "ID"
+        name:
+          type: "string"
+          description: "Тег"
+      additionalProperties: false
+    TagInput:
+      oneOf:
+        -
+          type: "object"
+          required:
+            - "id"
+          properties:
+            id:
+              type: "string"
+              description: "ID существующего тега"
+          additionalProperties: false
+        -
+          type: "object"
+          required:
+            - "name"
+          properties:
+            name:
+              type: "string"
+              description: "Название нового тега. Сервер находит тег по названию или создаёт его"
+              maxLength: 100
+          additionalProperties: false
+    ProjectCard:
+      type: "object"
+      required:
+        - "id"
+        - "title"
+        - "coverUrl"
+        - "owner"
+        - "category"
+        - "tags"
+        - "status"
+        - "publishedAt"
+        - "updatedAt"
+        - "isFavorite"
+      properties:
+        id:
+          type: "string"
+          description: "ID"
+        title:
+          type: "string"
+          description: "Название"
+        coverUrl:
+          type:
+            - "string"
+            - "null"
+        owner:
+          $ref: "#/components/schemas/User"
+        category:
+          $ref: "#/components/schemas/Category"
+        tags:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/Tag"
+        status:
+          type: "string"
+          description: "Состояние"
+          enum:
+            - "draft"
+            - "published"
+            - "archived"
+        publishedAt:
+          type:
+            - "string"
+            - "null"
+          format: "date-time"
+        updatedAt:
+          type: "string"
+          description: "Дата"
+          format: "date-time"
+        isFavorite:
+          type: "boolean"
+      additionalProperties: false
+    ProjectCreate:
+      type: "object"
+      required:
+        - "title"
+        - "category_id"
+      properties:
+        title:
+          type: "string"
+          description: "Название"
+          maxLength: 200
+        category_id:
+          type: "string"
+          description: "ID"
+      additionalProperties: false
+      description: "Название и категория нового черновика"
+    ProjectEdit:
+      type: "object"
+      properties:
+        title:
+          type: "string"
+          description: "Название"
+          maxLength: 200
+        category_id:
+          type: "string"
+          description: "ID"
+        description:
+          type:
+            - "string"
+            - "null"
+          description: "Описание"
+        problemDescription:
+          type: "string"
+          description: "Проблема"
+        solutionDescription:
+          type: "string"
+          description: "Решение"
+        university_id:
+          type:
+            - "string"
+            - "null"
+          description: "ID существующего вуза; null снимает привязку"
+        university_name:
+          type: "string"
+          description: "Название нового вуза. Если university_id не передан, сервер находит вуз по названию или создаёт его и назначает проекту"
+          maxLength: 100
+        supervisor_id:
+          type:
+            - "string"
+            - "null"
+          description: "ID существующего руководителя; null снимает привязку"
+        supervisor_name:
+          type: "string"
+          description: "Имя нового руководителя. Если supervisor_id не передан, сервер находит руководителя по имени или создаёт его и назначает проекту"
+          maxLength: 100
+        cover_asset_id:
+          type:
+            - "string"
+            - "null"
+          description: "ID готового изображения этого проекта для обложки; null удаляет обложку"
+        academicYear:
+          type: "integer"
+          minimum: 1900
+          maximum: 2200
+        tags:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/TagInput"
+          uniqueItems: true
+          description: "Полный набор тегов проекта. Существующий тег передаётся по id, новый — по name"
+        status:
+          type: "string"
+          description: "Опубликовать, архивировать или вернуть в черновики"
+          enum:
+            - "draft"
+            - "published"
+            - "archived"
+      additionalProperties: false
+      minProperties: 1
+      description: "Для вуза и руководителя передаётся либо соответствующий *_id, либо *_name. Одновременная передача ID и имени одной сущности отклоняется с кодом 422"
+    Participant:
+      type: "object"
+      required:
+        - "id"
+        - "user"
+        - "roleTitle"
+        - "contributionText"
+        - "inviteStatus"
+      properties:
+        id:
+          type: "string"
+          description: "ID"
+        user:
+          $ref: "#/components/schemas/User"
+        roleTitle:
+          type: "string"
+          description: "Роль"
+        contributionText:
+          type:
+            - "string"
+            - "null"
+          description: "Вклад"
+        inviteStatus:
+          type: "string"
+          description: "Приглашение"
+          enum:
+            - "pending"
+            - "accepted"
+            - "declined"
+            - "revoked"
+      additionalProperties: false
+    Invitation:
+      type: "object"
+      required:
+        - "id"
+        - "projectId"
+        - "projectTitle"
+        - "owner"
+        - "roleTitle"
+        - "inviteStatus"
+      properties:
+        id:
+          type: "string"
+          description: "ID"
+        projectId:
+          type: "string"
+          description: "ID"
+        projectTitle:
+          type: "string"
+          description: "Проект"
+        owner:
+          $ref: "#/components/schemas/User"
+        roleTitle:
+          type: "string"
+          description: "Предлагаемая роль"
+        inviteStatus:
+          type: "string"
+          description: "Состояние"
+          enum:
+            - "pending"
+            - "accepted"
+            - "declined"
+            - "revoked"
+      additionalProperties: false
+    InvitationDecision:
+      type: "object"
+      required:
+        - "status"
+      properties:
+        status:
+          type: "string"
+          description: "Решение"
+          enum:
+            - "accepted"
+            - "declined"
+      additionalProperties: false
+    RichText:
+      type: "object"
+      required:
+        - "paragraphs"
+      properties:
+        paragraphs:
+          type: "array"
+          items:
+            type: "object"
+            required:
+              - "text"
+            properties:
+              text:
+                type: "string"
+                description: "Текст"
+              bold:
+                type: "boolean"
+              italic:
+                type: "boolean"
+            additionalProperties: false
+      additionalProperties: false
+    Block:
+      type: "object"
+      required:
+        - "id"
+        - "blockType"
+        - "sortOrder"
+      properties:
+        id:
+          type: "string"
+          description: "ID"
+        blockType:
+          type: "string"
+          description: "Тип блока"
+          enum:
+            - "text"
+            - "image"
+            - "video"
+            - "audio"
+            - "pdf"
+            - "glb"
+            - "link"
+        textContent:
+          $ref: "#/components/schemas/RichText"
+        assetId:
+          type: "string"
+          description: "ID"
+        fileUrl:
+          type: "string"
+          description: "Адрес файла"
+        externalUrl:
+          type: "string"
+          description: "Внешняя ссылка"
+          format: "uri"
+        settings:
+          type: "object"
+          properties:
+            width:
+              type: "string"
+              description: "Ширина"
+              enum:
+                - "content"
+                - "wide"
+                - "full"
+            autoplay:
+              type: "boolean"
+            muted:
+              type: "boolean"
+            loop:
+              type: "boolean"
+            autoRotate:
+              type: "boolean"
+            cameraControls:
+              type: "boolean"
+          additionalProperties: false
+        sortOrder:
+          type: "integer"
+          minimum: 0
+          description: "Позиция блока"
+      additionalProperties: false
+    Project:
+      type: "object"
+      required:
+        - "card"
+        - "blocks"
+        - "participants"
+      properties:
+        card:
+          $ref: "#/components/schemas/ProjectCard"
+        description:
+          type:
+            - "string"
+            - "null"
+          description: "Описание"
+        problemDescription:
+          type: "string"
+          description: "Проблема"
+        solutionDescription:
+          type: "string"
+          description: "Решение"
+        university_id:
+          type:
+            - "string"
+            - "null"
+          description: "ID вуза"
+        supervisor_id:
+          type:
+            - "string"
+            - "null"
+          description: "ID руководителя"
+        cover_asset_id:
+          type:
+            - "string"
+            - "null"
+          description: "ID файла обложки"
+        academicYear:
+          type: "integer"
+          minimum: 1900
+          maximum: 2200
+        blocks:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/Block"
+        participants:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/Participant"
+      additionalProperties: false
+    Asset:
+      type: "object"
+      required:
+        - "id"
+        - "projectId"
+        - "type"
+        - "mimeType"
+        - "sizeBytes"
+        - "caption"
+        - "status"
+        - "url"
+      properties:
+        id:
+          type: "string"
+          description: "ID"
+        projectId:
+          type: "string"
+          description: "ID"
+        type:
+          type: "string"
+          description: "Тип"
+          enum:
+            - "image"
+            - "video"
+            - "audio"
+            - "pdf"
+            - "glb"
+        mimeType:
+          type: "string"
+          description: "MIME"
+        sizeBytes:
+          type: "integer"
+          format: "int64"
+          minimum: 1
+          maximum: 1073741824
+        caption:
+          type:
+            - "string"
+            - "null"
+          description: "Подпись"
+        status:
+          type: "string"
+          description: "Состояние"
+          enum:
+            - "processing"
+            - "ready"
+            - "failed"
+            - "hidden"
+        url:
+          type:
+            - "string"
+            - "null"
+      additionalProperties: false
+    UploadInput:
+      type: "object"
+      required:
+        - "fileName"
+        - "type"
+        - "mimeType"
+        - "sizeBytes"
+        - "checksum"
+      properties:
+        fileName:
+          type: "string"
+          description: "Имя файла"
+        type:
+          type: "string"
+          description: "Тип"
+          enum:
+            - "image"
+            - "video"
+            - "audio"
+            - "pdf"
+            - "glb"
+        mimeType:
+          type: "string"
+          description: "MIME"
+        sizeBytes:
+          type: "integer"
+          format: "int64"
+          minimum: 1
+          maximum: 1073741824
+        checksum:
+          type: "string"
+          description: "SHA-256 файла"
+          pattern: "^[a-f0-9]{64}$"
+        caption:
+          type:
+            - "string"
+            - "null"
+          description: "Подпись"
+      additionalProperties: false
+    Upload:
+      type: "object"
+      required:
+        - "assetId"
+        - "uploadId"
+        - "partSizeBytes"
+        - "parts"
+      properties:
+        assetId:
+          type: "string"
+          description: "ID"
+        uploadId:
+          type: "string"
+          description: "Идентификатор загрузки"
+        partSizeBytes:
+          type: "integer"
+        parts:
+          type: "array"
+          items:
+            type: "object"
+            required:
+              - "partNumber"
+              - "url"
+            properties:
+              partNumber:
+                type: "integer"
+              url:
+                type: "string"
+                description: "PUT-адрес части"
+                format: "uri"
+            additionalProperties: false
+      additionalProperties: false
+    UploadComplete:
+      type: "object"
+      required:
+        - "uploadId"
+        - "parts"
+      properties:
+        uploadId:
+          type: "string"
+          description: "Идентификатор загрузки"
+        parts:
+          type: "array"
+          items:
+            type: "object"
+            required:
+              - "partNumber"
+              - "etag"
+            properties:
+              partNumber:
+                type: "integer"
+              etag:
+                type: "string"
+                description: "ETag из ответа хранилища"
+            additionalProperties: false
+      additionalProperties: false
+    SectionInput:
+      type: "object"
+      required:
+        - "name"
+      properties:
+        name:
+          type: "string"
+          description: "Название"
+          maxLength: 150
+        description:
+          type:
+            - "string"
+            - "null"
+          description: "Описание"
+          maxLength: 500
+      additionalProperties: false
+    SectionEdit:
+      type: "object"
+      properties:
+        name:
+          type: "string"
+          description: "Название"
+          maxLength: 150
+        description:
+          type:
+            - "string"
+            - "null"
+          description: "Описание"
+          maxLength: 500
+      additionalProperties: false
+      minProperties: 1
+    AdminUserEdit:
+      type: "object"
+      properties:
+        isAuthor:
+          type: "boolean"
+        status:
+          type: "string"
+          description: "Состояние"
+          enum:
+            - "active"
+            - "blocked"
+      additionalProperties: false
+      minProperties: 1
+    AdminUser:
+      type: "object"
+      required:
+        - "id"
+        - "name"
+        - "isAuthor"
+        - "status"
+      properties:
+        id:
+          type: "string"
+          description: "ID"
+        name:
+          type: "string"
+          description: "Имя"
+        isAuthor:
+          type: "boolean"
+        status:
+          type: "string"
+          description: "Состояние"
+          enum:
+            - "active"
+            - "blocked"
+            - "deleted"
+      additionalProperties: false
+    Moderation:
+      type: "object"
+      required:
+        - "hidden"
+      properties:
+        hidden:
+          type: "boolean"
+      additionalProperties: false
+    Error:
+      type: "object"
+      required:
+        - "message"
+      properties:
+        message:
+          type: "string"
+          description: "Причина ошибки"
+      additionalProperties: false
+    ProjectsPage:
+      type: "object"
+      required:
+        - "items"
+        - "page"
+        - "size"
+        - "total"
+      properties:
+        items:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/ProjectCard"
+        page:
+          type: "integer"
+        size:
+          type: "integer"
+        total:
+          type: "integer"
+      additionalProperties: false
+    UsersPage:
+      type: "object"
+      required:
+        - "items"
+        - "page"
+        - "size"
+        - "total"
+      properties:
+        items:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/User"
+        page:
+          type: "integer"
+        size:
+          type: "integer"
+        total:
+          type: "integer"
+      additionalProperties: false
+    InvitationsPage:
+      type: "object"
+      required:
+        - "items"
+        - "page"
+        - "size"
+        - "total"
+      properties:
+        items:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/Invitation"
+        page:
+          type: "integer"
+        size:
+          type: "integer"
+        total:
+          type: "integer"
+      additionalProperties: false
+    BlockCreate:
+      type: "object"
+      required:
+        - "blockType"
+      properties:
+        blockType:
+          type: "string"
+          description: "Тип блока"
+          enum:
+            - "text"
+            - "image"
+            - "video"
+            - "audio"
+            - "pdf"
+            - "glb"
+            - "link"
+        textContent:
+          $ref: "#/components/schemas/RichText"
+        assetId:
+          type: "string"
+          description: "ID"
+        externalUrl:
+          type: "string"
+          description: "Внешняя ссылка"
+          format: "uri"
+        settings:
+          type: "object"
+          properties:
+            width:
+              type: "string"
+              description: "Ширина"
+              enum:
+                - "content"
+                - "wide"
+                - "full"
+            autoplay:
+              type: "boolean"
+            muted:
+              type: "boolean"
+            loop:
+              type: "boolean"
+            autoRotate:
+              type: "boolean"
+            cameraControls:
+              type: "boolean"
+          additionalProperties: false
+      additionalProperties: false
+      description: "Для text - textContent, для файла - assetId, для link - externalUrl. Новый блок добавляется в конец"
+      allOf:
+        -
+          oneOf:
+            -
+              properties:
+                blockType:
+                  const: "text"
+              required:
+                - "textContent"
+              not:
+                anyOf:
+                  -
+                    required:
+                      - "assetId"
+                  -
+                    required:
+                      - "externalUrl"
+            -
+              properties:
+                blockType:
+                  enum:
+                    - "image"
+                    - "video"
+                    - "audio"
+                    - "pdf"
+                    - "glb"
+              required:
+                - "assetId"
+              not:
+                anyOf:
+                  -
+                    required:
+                      - "textContent"
+                  -
+                    required:
+                      - "externalUrl"
+            -
+              properties:
+                blockType:
+                  const: "link"
+              required:
+                - "externalUrl"
+              not:
+                anyOf:
+                  -
+                    required:
+                      - "textContent"
+                  -
+                    required:
+                      - "assetId"
+    BlockPatch:
+      type: "object"
+      required:
+        - "id"
+      minProperties: 2
+      properties:
+        id:
+          type: "string"
+          description: "ID"
+        textContent:
+          $ref: "#/components/schemas/RichText"
+        assetId:
+          type: "string"
+          description: "ID"
+        externalUrl:
+          type: "string"
+          description: "Внешняя ссылка"
+          format: "uri"
+        settings:
+          type: "object"
+          properties:
+            width:
+              type: "string"
+              description: "Ширина"
+              enum:
+                - "content"
+                - "wide"
+                - "full"
+            autoplay:
+              type: "boolean"
+            muted:
+              type: "boolean"
+            loop:
+              type: "boolean"
+            autoRotate:
+              type: "boolean"
+            cameraControls:
+              type: "boolean"
+          additionalProperties: false
+      additionalProperties: false
+      description: "id существующего блока и хотя бы одно изменённое поле. Тип блока не меняется. В settings обновляются только переданные ключи"
+    BlockOrder:
+      type: "object"
+      required:
+        - "ids"
+      properties:
+        ids:
+          type: "array"
+          uniqueItems: true
+          items:
+            type: "string"
+            description: "ID"
+      additionalProperties: false
+    ParticipantCreate:
+      type: "object"
+      required:
+        - "userId"
+        - "roleTitle"
+      properties:
+        userId:
+          type: "string"
+          description: "ID"
+        roleTitle:
+          type: "string"
+          description: "Роль"
+          maxLength: 150
+        contributionText:
+          type:
+            - "string"
+            - "null"
+          description: "Вклад"
+          default: null
+      additionalProperties: false
+    ParticipantPatch:
+      type: "object"
+      required:
+        - "id"
+      minProperties: 2
+      properties:
+        id:
+          type: "string"
+          description: "ID"
+        roleTitle:
+          type: "string"
+          description: "Роль"
+          maxLength: 150
+        contributionText:
+          type:
+            - "string"
+            - "null"
+          description: "Вклад"
+      additionalProperties: false
+      description: "id записи участника и изменяемые поля. Остальные поля сохраняются"
